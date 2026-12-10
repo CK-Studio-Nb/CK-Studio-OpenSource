@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        深色模式下的窗口层配色。
+
+        原来只有 values/themes.xml 一套浅色（纸面 #F7F8FA + 浅色状态栏），
+        配置层（Window / 系统栏 / 框架弹窗）在深色模式下仍然是浅色，
+        表现就是：Compose 内容已经变黑，状态栏和导航栏还是一片白，
+        原生 AlertDialog 也是白底 —— 这就是观感上的「背景 bug」。
+
+        这里只覆盖窗口层，不改 Compose 色板（那套由 ThemeStore 自己管）。
+    -->
+    <style name="Theme.AgentWorkspace" parent="android:Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#0B0E13</item>
+        <item name="android:navigationBarColor">#0B0E13</item>
+        <item name="android:windowBackground">#0B0E13</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:dialogTheme">@style/RoundedDialog</item>
+        <item name="android:alertDialogTheme">@style/RoundedDialog</item>
+        <item name="android:windowAnimationStyle">@style/ActivityTransition</item>
+    </style>
+</resources>

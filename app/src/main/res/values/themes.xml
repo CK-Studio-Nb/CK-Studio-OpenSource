@@ -1,0 +1,51 @@
+<resources>
+    <style name="Theme.AgentWorkspace" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/paper</item>
+        <item name="android:navigationBarColor">@color/paper</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <!-- Rounded dialogs app-wide (framework AlertDialog otherwise renders
+             square corners on Material themes below API 28-ish). -->
+        <item name="android:dialogTheme">@style/RoundedDialog</item>
+        <item name="android:alertDialogTheme">@style/RoundedDialog</item>
+        <!-- 全局页面转场：所有 startActivity 都获得同一套柔和的位移+淡入淡出，
+             不需要在每个跳转点写 overridePendingTransition。 -->
+        <item name="android:windowAnimationStyle">@style/ActivityTransition</item>
+    </style>
+
+    <!--
+        页面转场动画。
+
+        activityOpenEnter/Exit  —— 打开新页面时，新页从右侧小幅滑入、旧页微微左移变暗
+        activityCloseEnter/Exit —— 返回时，被返回的页面回位、当前页向右滑出
+
+        位移只用 10% / 5% 父容器宽度，不用全屏滑动：
+        全屏 slide 在 Compose 页面上会和内部的重组打架，看起来反而顿。
+        这套是「短位移 + 淡入淡出」，配合 decelerate_cubic 收尾，观感更顺。
+    -->
+    <style name="ActivityTransition" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/activity_open_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/activity_open_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/activity_close_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/activity_close_out</item>
+    </style>
+
+    <style name="RoundedDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog_rounded</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowMinWidthMinor">85%</item>
+        <!-- 全局弹窗进出：95%→100% 缩放 + 淡入，退出更快收。
+             放在主题里，所有 android.app.AlertDialog 与 DialogFragment 一次获得，
+             不需要逐个弹窗写 windowAnimations。 -->
+        <item name="android:windowEnterAnimation">@anim/dialog_pop_in</item>
+        <item name="android:windowExitAnimation">@anim/dialog_pop_out</item>
+    </style>
+
+    <style name="ReasoningSheetAnimation">
+        <item name="android:windowEnterAnimation">@anim/sheet_slide_in</item>
+        <item name="android:windowExitAnimation">@anim/sheet_slide_out</item>
+    </style>
+</resources>

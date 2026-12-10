@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  对话页布局：原生顶栏（原样）+ 背景层（保留）。
+
+  背景层放在最底下铺满屏幕，上面叠原来的原生结构。
+  为了让背景能透出来，消息列表的背景色由 ChatActivity 按背景类型决定：
+    - 默认背景 → 纸面色（和以前一样）
+    - 纯色/图片/动态/视频 → 透明（背景层透上来）
+  顶栏保持原生不透明，和最初一致。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/chat_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:focusable="true"
+    android:focusableInTouchMode="true"
+    android:background="@color/paper">
+
+    <!-- ============ 背景层（仅消息区域透出） ============ -->
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/chat_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- ⚠ 2026-12-05 十一改：图片背景改用**原生 ImageView** 渲染。
+         原因：ComposeView 那一层在部分机型/生命周期下不跟着重组（或解码失败静默回退成纸面色），
+         表现就是「背景设置里选了图，聊天页还是纯色」。
+         原生 ImageView + BitmapDrawable 由 View 系统直接合成，不依赖 Compose 重组，最稳。
+         层级：chat_bg_image（图片）→ chat_bg_dim（压暗遮罩）→ chat_content（透明）。 -->
+    <ImageView
+        android:id="@+id/chat_bg_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        android:contentDescription="@null"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/chat_bg_dim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
+        <!-- ============ 原来的原生结构 ============ -->
+    <LinearLayout
+        android:id="@+id/chat_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@android:color/transparent">
+
+        <!-- ⚠ 2026-11-04 顶栏与列表改为「分层叠加」（照抄 RikkaHub 的 Scaffold 结构）。
+             原版 ChatPage.kt:321-341 是 Scaffold(topBar = {...}) { innerPadding -> ChatList(...) }：
+             列表**铺满整个 Scaffold**，靠 contentPadding.top 让出顶栏高度；顶栏是叠在
+             列表上面的一层透明 View。这样消息往上滚时会从顶栏底下穿过去，
+             再由 ChatList.kt:194-209 的 topFadingEdge 用 DstIn 掩码把它渐隐掉 ——
+             这就是原版「字能透出去」的效果。
+
+             我们之前是 LinearLayout 上下分区：顶栏一个 ComposeView、列表另一个，
+             两块各占各的位置永不重叠，字自然透不出来。现在改成 FrameLayout 叠加：
+             messages 铺满，topbar 透明浮在上面。 -->
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="0dp">
+
+            <!-- 消息列表：铺满整个区域（含顶栏所占的那块），
+                 它自己用 contentTopPadding 让出顶栏高度。 -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/compose_messages"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginStart="14dp"
+                android:layout_marginEnd="14dp"
+                android:layout_marginBottom="32dp" />
+
+            <!-- 顶栏：透明，浮在列表之上。高度交给 TopAppBar 自己
+                 （默认 64dp + 状态栏 inset）。 -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/compose_topbar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top" />
+
+            <!-- Composer 改为「悬浮」：放进 FrameLayout 并贴底。
+                 之前它在 LinearLayout 里独占一行，列表被压在它上方，
+                 内容永远透不到输入框下面；现在列表铺满到底，输入框浮在内容之上。
+                 ⚠ 2026-12-05 五改：底部不再是输入框的一部分。
+                 输入框下方那条「不漏字的封闭区 + AI 提示」抽成了独立的
+                 chat_bottom_bar（本 FrameLayout 的最后一个子 View，压在最上层）。
+                 ⚠ 2026-12-05 九改：列表左右各收 14dp，与卡片同宽。
+                 之前列表全宽，卡片左右各留 14dp 悬浮缝，正文会从那两条缝里透出来 ——
+                 这就是「侧边还是会有」的来源。
+
+     ⚠ 2026-12-05 十四改：**底部不再让位**（删掉 layout_marginBottom=32dp）。
+                 让位版会让列表底部空出 32dp 不画内容，那块露出的是对话背景；
+                 底栏又只覆盖卡片同宽的区域，于是卡片左侧那 14dp 竖带在这 32dp 高度上
+                 被截断，露出一块浅色小角 —— 就是主人圈出来的「分层小角」。
+                 现在列表一直铺到屏幕底：内容滚到输入卡片与底栏后面会被**不透明地盖住**，
+                 自然消失，不再有空白带，也不再有被截断的竖带。
+                 所以这里 marginBottom = 40dp（提示行 32dp + 空气 8dp），把卡片抬到提示行之上。
+                 ⚠ 2026-12-05 七改：原来 margin 36 + Compose 内 bottomGap 8，
+                 卡片与底栏之间留下一条 8dp 的**透明缝**，列表正文照样从缝里漏出来 ——
+                 这就是「说了不要漏字还是漏」的直接原因。现在 bottomGap = 0，
+                 底栏从卡片底边无缝接上，缝隙彻底消失。 -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/compose_composer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_marginBottom="28dp" />
+
+            <!-- ============ 底部固定栏（不属于输入框） ============
+                 作用：把滚动到页面底部的消息正文整块挡住（不漏字），
+                 并显示一行 AI 生成提示。
+                 为什么用不透明的纸色：任何 alpha < 1.0 的遮罩在深色底 + 白字上
+                 都会被看成「没遮住」，因为文字在半透明层下已经可读。
+                 颜色由 ChatActivity.applyThemeToNativeUi() 跟随主题刷新
+                 （p.surface / p.faint），XML 里的值只是预览时的兜底。
+
+                 ⚠ 2026-12-05 十三改：这里原来是 p.paper（#F7F8FA 灰白）+ 整屏宽，
+                 而输入卡片是 p.surface（#FFFFFF 纯白）+ 左右各 14dp 悬浮。
+                 两者在卡片圆角处交错：圆角切掉的那一小块露出灰白，白卡片压上去，
+                 就形成一圈「分层的小角」——就是主人圈出来的那块。
+                 2026-12-05 十七改（最终方案）：底栏回到**与卡片同宽（左右各 14dp）**。
+                 主人的要求是：输入框与提示行整体下移，卡片**四周可以露出对话页面背景**，
+                 但绝不能露出任何文字。所以：
+                   · 底栏与卡片同宽 → 四周露出的是背景（不是文字），符合预期；
+                   · 卡片本身、底栏本身都不透明 → 文字一律被盖住；
+                   · composer 那一整条**不再铺白底**（上一版铺白底会把四周背景也盖掉，
+                     与「周围露出背景」的要求相反）。
+
+                 2026-12-05 十五改（对齐参考图）：底栏改为**整屏宽 + 与卡片同色**。
+                 参考图里底部通栏 #FEFEFE 与卡片 #FFFFFF 几乎同色，所以卡片四角
+                 即使全圆，圆角缺口露出的也是同色通栏 —— 看不出分层。
+                 上一版把底栏内缩 14dp，圆角缺口露出的就变成「对话背景图」，
+                 于是又出现一圈色差。结论：要四角圆，底栏就必须整屏宽且同色。 -->
+            <LinearLayout
+                android:id="@+id/chat_bottom_bar"
+                android:layout_width="match_parent"
+                android:layout_height="32dp"
+                android:layout_gravity="bottom"
+                android:orientation="vertical"
+                android:gravity="bottom|center_horizontal"
+                android:paddingBottom="6dp"
+                android:background="@android:color/transparent">
+
+                <TextView
+                    android:id="@+id/chat_bottom_hint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="回答由 AI 生成，仅供参考"
+                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:textColor="#8A8A8A" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- Hidden text buffer: send()/attachments still read the EditText, and its
+             watcher mirrors the text into the Compose composer. INVISIBLE (not GONE)
+             keeps it measured so the watcher and programmatic setText stay reliable. -->
+        <EditText
+            android:id="@+id/input"
+            android:layout_width="1dp"
+            android:layout_height="1dp"
+            android:visibility="invisible"
+            android:inputType="textMultiLine"
+            android:importantForAutofill="no" />
+    </LinearLayout>
+
+    <!-- ============ AI 浏览器层（全屏，WebView 永远住在这里） ============
+         设计要点：WebView 一旦创建就不再搬家、不 removeView、不改父容器。
+
+         为什么：WebView 的渲染状态（WebGL context、JS 堆、滚动位置、
+         表单已填内容、验证码进度）全绑定在 View 对象上。只要不 remove 它，
+         状态就永远不丢。反过来，任何一次 removeView 都会让 Chromium 收到
+         onWindowVisibilityChanged(INVISIBLE)，rAF 立刻停摆。
+
+         所以「藏」和「露」完全靠 z 序：
+           · AI 阶段   → chat_content 盖在上面，用户看不见，但 WebView 全屏
+                         渲染，尺寸不变、可见性不变，JS 一直跑
+           · 用户接管  → ai_browser_layer.bringToFront()，一瞬间浮到最上层
+
+         代价：AI 阶段被盖住的页面仍然全速渲染（毒蘑菇那种会满载）。
+               这是刻意接受的 —— 换来的是「永远不丢状态」。
+
+         结构：
+           [顶栏] ✕ 退出 ｜ 页面标题 / 副标题 ｜ 交给 AI
+           [2dp] 加载进度
+           [正文] ai_browser_slot —— WebView 的家，永不放别处
+    -->
+    <LinearLayout
+        android:id="@+id/ai_browser_layer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:background="@color/paper"
+        android:visibility="gone"
+        android:fitsSystemWindows="true">
+
+        <!-- 顶栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="10dp"
+            android:background="@color/paper">
+
+            <ImageButton
+                android:id="@+id/ai_browser_close"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                android:contentDescription="退出接管"
+                android:tint="#666666" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/ai_browser_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="网页"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    android:textColor="#1A1A1A" />
+
+                <TextView
+                    android:id="@+id/ai_browser_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="等待用户处理"
+                    android:textSize="11sp"
+                    android:textColor="#8A8A8A" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/ai_browser_handback"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:background="@drawable/_ai_browser_btn_bg"
+                android:text="交给 AI"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <!-- 进度条：页面还在加载时显示 -->
+        <ProgressBar
+            android:id="@+id/ai_browser_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:max="100"
+            android:progress="0"
+            android:visibility="gone" />
+
+        <!-- WebView 舞台 -->
+        <FrameLayout
+            android:id="@+id/ai_browser_slot"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+</FrameLayout>

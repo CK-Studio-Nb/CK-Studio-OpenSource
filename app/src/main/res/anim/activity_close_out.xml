@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 当前页退出：向右滑出 + 淡出，和入场镜像。
+     ⚠ alpha 只降到 0.85，不降到 0：
+     降到 0 时这一页会先"消失"，露出窗口底色（@color/paper）再被上一页覆盖，
+     返回瞬间能看到一次白色闪动。留 15% 让两页始终有一层叠加。 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/accelerate_cubic">
+    <translate
+        android:fromXDelta="0"
+        android:toXDelta="10%p"
+        android:duration="260" />
+    <alpha
+        android:fromAlpha="1.0"
+        android:toAlpha="0.85"
+        android:duration="260" />
+    <!-- 动效增强：当前页缩到 94% 再滑出，回退方向感更强 -->
+    <scale
+        android:fromXScale="1.0"
+        android:toXScale="0.94"
+        android:fromYScale="1.0"
+        android:toYScale="0.94"
+        android:pivotX="50%"
+        android:pivotY="50%"
+        android:duration="260" />
+</set>

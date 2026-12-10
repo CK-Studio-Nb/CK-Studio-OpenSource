@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色模式下的弹窗底：与 AColors 深色 Surface 一致，避免整块白底砸在黑界面上。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#171B24" />
+    <corners android:radius="20dp" />
+</shape>

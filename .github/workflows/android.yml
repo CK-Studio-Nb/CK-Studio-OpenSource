@@ -1,0 +1,96 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle (cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Prepare project
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          # 云端没有 local.properties，写入 SDK 路径
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          # CI 机器内存充足，放开并行与堆上限
+          sed -i 's|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8|' gradle.properties
+          sed -i 's|^org.gradle.parallel=.*|org.gradle.parallel=true|' gradle.properties
+          sed -i 's|^org.gradle.workers.max=.*|org.gradle.workers.max=4|' gradle.properties
+          # 本地 ARM 的 aapt2 覆盖路径在 x86 runner 上不存在，必须删掉
+          sed -i '/^android\.aapt2FromMavenOverride=/d' gradle.properties
+          echo "--- R8 开关核对 ---"
+          grep -n "isMinifyEnabled\|isShrinkResources" app/build.gradle.kts
+          echo "--- gradle.properties ---"
+          cat gradle.properties
+
+      - name: Install missing SDK packages
+        run: |
+          set -uo pipefail
+          SM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || { echo "no sdkmanager, assume preinstalled"; exit 0; }
+          need=()
+          [ -d "$ANDROID_SDK_ROOT/platforms/android-37" ] || need+=("platforms;android-37")
+          ls -d "$ANDROID_SDK_ROOT"/build-tools/37* >/dev/null 2>&1 || need+=("build-tools;37.0.0")
+          if [ ${#need[@]} -eq 0 ]; then echo "SDK already complete"; exit 0; fi
+          yes | "$SM" --licenses >/dev/null 2>&1 || true
+          for p in "${need[@]}"; do echo ">>> $p"; "$SM" "$p" >/dev/null 2>&1 && echo "OK $p" || echo "WARN $p"; done
+
+      - name: Generate CI signing key
+        run: |
+          set -euo pipefail
+          KS="$RUNNER_TEMP/ci.jks"
+          rm -f "$KS"
+          keytool -genkeypair -v -keystore "$KS" -storetype PKCS12 \
+            -alias a -keyalg RSA -keysize 2048 -validity 3650 \
+            -storepass ckci2026 -keypass ckci2026 \
+            -dname "CN=CK Studio, O=CI, C=CN" > /dev/null 2>&1
+          {
+            echo "SIGNING_STORE_FILE=$KS"
+            echo "SIGNING_STORE_PASSWORD=ckci2026"
+            echo "SIGNING_KEY_ALIAS=a"
+            echo "SIGNING_KEY_PASSWORD=ckci2026"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK (R8 shrink + optimize)
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace --build-cache 2>&1 | tee /tmp/gradle.log
+
+      - name: Show result
+        if: always()
+        run: |
+          echo "===== gradle tail ====="
+          tail -60 /tmp/gradle.log 2>/dev/null || true
+          echo "===== apk ====="
+          find app/build/outputs -name "*.apk" -exec ls -lh {} \; 2>/dev/null || echo "no apk"
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
